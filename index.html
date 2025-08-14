@@ -1,0 +1,212 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Smart Intern Stopwatch</title>
+  <style>
+    :root {
+      --bg: #f9e076; /* dark pastel yellow */
+      --card: #ffffff;
+      --text: #222;
+      --muted: #6b7280; /* gray-500 */
+      --btn: #f5f5f5;
+      --btn-border: #d4d4d4;
+      --hover: #333; /* hover to near-black */
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      height: 100vh;
+      display: grid;
+      place-items: center;
+      background: var(--bg);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Oxygen,
+        Ubuntu, Cantarell, "Helvetica Neue", Arial, "Noto Sans", sans-serif;
+    }
+    .card {
+      width: min(92vw, 420px);
+      background: var(--card);
+      border-radius: 12px;
+      box-shadow: 0 8px 24px rgba(0,0,0,0.12);
+      padding: 20px;
+    }
+    h1 {
+      margin: 0 0 12px 0;
+      font-weight: 600;
+      font-size: 20px;
+      letter-spacing: .2px;
+    }
+    .display {
+      font-variant-numeric: tabular-nums;
+      font-size: 42px;
+      letter-spacing: 1px;
+      text-align: center;
+      padding: 12px 16px;
+      border-radius: 10px;
+      border: 1px solid #eee;
+      background: #fff;
+      user-select: none;
+    }
+    .controls { margin-top: 14px; display: flex; gap: 8px; flex-wrap: wrap; }
+    button {
+      flex: 1 1 45%;
+      min-width: 120px;
+      padding: 10px 14px;
+      border-radius: 8px;
+      border: 1px solid var(--btn-border);
+      background: var(--btn);
+      color: var(--text);
+      cursor: pointer;
+      transition: background .2s ease, color .2s ease, transform .02s ease;
+      font-size: 15px;
+    }
+    button:hover { background: var(--hover); color: #fff; }
+    button:active { transform: translateY(1px); }
+    button:disabled {
+      opacity: .5; cursor: not-allowed; background: #f3f3f3; color: var(--muted);
+    }
+
+    .laps {
+      margin-top: 14px;
+      max-height: 180px;
+      overflow: auto;
+      border: 1px solid #eee;
+      border-radius: 10px;
+      background: #fcfcfc;
+    }
+    .lap-row {
+      display: grid;
+      grid-template-columns: 42px 1fr auto;
+      gap: 8px;
+      padding: 8px 12px;
+      border-bottom: 1px solid #efefef;
+      font-size: 14px;
+      font-variant-numeric: tabular-nums;
+    }
+    .lap-row:last-child { border-bottom: none; }
+    .label { color: var(--muted); }
+    .split { color: #111; }
+    .total { color: #111; font-weight: 600; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <h1>Stopwatch</h1>
+    <div id="display" class="display">00:00:00.000</div>
+    <div class="controls">
+      <button id="startBtn">Start</button>
+      <button id="pauseBtn" disabled>Pause</button>
+      <button id="resetBtn" disabled>Reset</button>
+      <button id="lapBtn" disabled>Lap</button>
+    </div>
+    <div id="laps" class="laps" aria-live="polite"></div>
+  </div>
+
+  <script>
+    // Smart-intern approach: concise but careful about state & edge cases
+    let startTime = 0;         // timestamp when started (ms)
+    let elapsed = 0;           // accumulated time (ms)
+    let timerId = null;        // setInterval handle when running
+    let lastLapAt = 0;         // elapsed time at previous lap
+    let lapCount = 0;
+
+    const $ = (id) => document.getElementById(id);
+    const display = $("display");
+    const startBtn = $("startBtn");
+    const pauseBtn = $("pauseBtn");
+    const resetBtn = $("resetBtn");
+    const lapBtn = $("lapBtn");
+    const lapsEl = $("laps");
+
+    function formatTime(ms) {
+      const milli = ms % 1000;
+      const totalSec = Math.floor(ms / 1000);
+      const sec = totalSec % 60;
+      const min = Math.floor(totalSec / 60) % 60;
+      const hrs = Math.floor(totalSec / 3600);
+      return (
+        String(hrs).padStart(2, '0') + ':' +
+        String(min).padStart(2, '0') + ':' +
+        String(sec).padStart(2, '0') + '.' +
+        String(milli).padStart(3, '0')
+      );
+    }
+
+    function render() { display.textContent = formatTime(elapsed); }
+
+    function setRunning(isRunning) {
+      startBtn.disabled = isRunning;
+      pauseBtn.disabled = !isRunning;
+      resetBtn.disabled = elapsed === 0 && !isRunning;
+      lapBtn.disabled = !isRunning;
+    }
+
+    function tick() {
+      elapsed = Date.now() - startTime;
+      render();
+      // Keep reset button enabled while time > 0 even if paused later
+      resetBtn.disabled = false;
+    }
+
+    function startTimer() {
+      if (timerId !== null) return; // prevent multiple intervals
+      startTime = Date.now() - elapsed; // resume support
+      timerId = setInterval(tick, 10);
+      setRunning(true);
+    }
+
+    function pauseTimer() {
+      if (timerId === null) return; // nothing to pause
+      clearInterval(timerId);
+      timerId = null;
+      setRunning(false);
+    }
+
+    function resetTimer() {
+      if (timerId !== null) { clearInterval(timerId); timerId = null; }
+      elapsed = 0; lastLapAt = 0; lapCount = 0;
+      render();
+      lapsEl.innerHTML = '';
+      setRunning(false);
+      resetBtn.disabled = true;
+    }
+
+    function addLap() {
+      if (timerId === null && elapsed === 0) return; // ignore if never started
+      const total = elapsed;
+      const split = total - lastLapAt;
+      lastLapAt = total; lapCount++;
+
+      const row = document.createElement('div');
+      row.className = 'lap-row';
+      row.innerHTML = `
+        <div class="label">#${String(lapCount).padStart(2,'0')}</div>
+        <div class="split">+ ${formatTime(split)}</div>
+        <div class="total">${formatTime(total)}</div>
+      `;
+      lapsEl.appendChild(row);
+      lapsEl.scrollTop = lapsEl.scrollHeight;
+    }
+
+    startBtn.addEventListener('click', startTimer);
+    pauseBtn.addEventListener('click', pauseTimer);
+    resetBtn.addEventListener('click', resetTimer);
+    lapBtn.addEventListener('click', addLap);
+
+    // Keyboard shortcuts (bonus but simple): Space=start/pause, R=reset, L=lap
+    window.addEventListener('keydown', (e) => {
+      if (e.repeat) return;
+      const k = e.key.toLowerCase();
+      if (k === ' ') { timerId ? pauseTimer() : startTimer(); e.preventDefault(); }
+      else if (k === 'r') resetTimer();
+      else if (k === 'l') addLap();
+    });
+
+    // Initialize UI
+    render();
+    setRunning(false);
+  </script>
+</body>
+</html>
